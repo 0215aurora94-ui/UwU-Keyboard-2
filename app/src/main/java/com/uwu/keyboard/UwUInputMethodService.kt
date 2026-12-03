@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -43,7 +44,6 @@ class UwUInputMethodService : InputMethodService() {
         getSharedPreferences("uwu_prefs", Context.MODE_PRIVATE)
     }
 
-    // Slang & Gaming Ignore Set (Protected from swaps)
     private val ignoreWords = setOf(
         "lmao", "lmfao", "rofl", "ngl", "tbh", "fr", "frfr", "imo", "irl", "idk", "idc",
         "brb", "gtg", "omg", "wtf", "wth", "bro", "bruh", "rn", "afk", "gg", "wp", "np",
@@ -52,7 +52,6 @@ class UwUInputMethodService : InputMethodService() {
         "lua", "luau", "roblox", "robux", "script", "local", "discord", "youtube", "google"
     )
 
-    // Homophones & Cute Vocabulary Map
     private val customWordMap = mapOf(
         "look" to "wook", "looks" to "wooks", "looked" to "wooked", "looking" to "wooking",
         "work" to "wokk", "works" to "wokks", "worked" to "wokked", "working" to "wokking",
@@ -80,14 +79,14 @@ class UwUInputMethodService : InputMethodService() {
         rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#181825"))
-            setPadding(dp(4), dp(6), dp(4), dp(8))
+            // Extra bottom padding (46dp) lifts the bottom row safely above Android's hide-keyboard arrow!
+            setPadding(dp(4), dp(8), dp(4), dp(46))
         }
 
-        // Top Bar: UwU Toggle + Quick Kaomoji Strip
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), 0, dp(2), dp(6))
+            setPadding(dp(2), 0, dp(2), dp(8))
         }
 
         uwuButton = Button(this).apply {
@@ -98,6 +97,7 @@ class UwUInputMethodService : InputMethodService() {
             setTextColor(if (uwuEnabled) Color.parseColor("#11111B") else Color.WHITE)
             setPadding(dp(10), 0, dp(10), 0)
             setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 uwuEnabled = !uwuEnabled
                 prefs.edit().putBoolean("uwu_enabled", uwuEnabled).apply()
                 text = if (uwuEnabled) "UwU: ON :3" else "UwU: OFF"
@@ -105,11 +105,10 @@ class UwUInputMethodService : InputMethodService() {
                 setTextColor(if (uwuEnabled) Color.parseColor("#11111B") else Color.WHITE)
             }
         }
-        topBar.addView(uwuButton, LinearLayout.LayoutParams(0, dp(36), 1.6f).apply {
+        topBar.addView(uwuButton, LinearLayout.LayoutParams(0, dp(38), 1.6f).apply {
             setMargins(dp(2), 0, dp(3), 0)
         })
 
-        // Quick-tap Kaomoji Bar
         val quickFaces = listOf(":3", "UwU", "T_T", "<3", ">w<")
         for (face in quickFaces) {
             val fBtn = Button(this).apply {
@@ -120,11 +119,12 @@ class UwUInputMethodService : InputMethodService() {
                 setTextColor(Color.parseColor("#CDD6F4"))
                 setPadding(0, 0, 0, 0)
                 setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     currentInputConnection?.commitText(face, 1)
                     currentSentence.append(face)
                 }
             }
-            topBar.addView(fBtn, LinearLayout.LayoutParams(0, dp(36), 1.0f).apply {
+            topBar.addView(fBtn, LinearLayout.LayoutParams(0, dp(38), 1.0f).apply {
                 setMargins(dp(2), 0, dp(2), 0)
             })
         }
@@ -166,7 +166,6 @@ class UwUInputMethodService : InputMethodService() {
                 gravity = Gravity.CENTER
             }
 
-            // Slight side padding on the 9-key middle letter row just like Gboard
             if (!symbolsMode && rowIndex == 1) {
                 rowLayout.setPadding(dp(14), 0, dp(14), 0)
             }
@@ -192,7 +191,7 @@ class UwUInputMethodService : InputMethodService() {
                         "ENTER" -> "↵"
                         else -> if (shiftOn && key.length == 1 && key[0].isLetter()) key.uppercase() else key
                     }
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (key.length > 1 && key != "?123" && key != "ABC") 18f else 17f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (key.length > 1 && key != "?123" && key != "ABC") 18f else 18f)
                     isAllCaps = false
                     background = makeKeyBg(btnColor)
                     setTextColor(Color.parseColor(txtColor))
@@ -200,9 +199,10 @@ class UwUInputMethodService : InputMethodService() {
                 }
 
                 if (key == "DEL") {
-                    btn.setOnTouchListener { _, event ->
+                    btn.setOnTouchListener { v, event ->
                         when (event.action) {
                             MotionEvent.ACTION_DOWN -> {
+                                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 deleteOneChar()
                                 isDeleting = true
                                 repeatHandler.postDelayed(deleteRunnable, 350)
@@ -217,7 +217,10 @@ class UwUInputMethodService : InputMethodService() {
                         }
                     }
                 } else {
-                    btn.setOnClickListener { handleKey(key) }
+                    btn.setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        handleKey(key)
+                    }
                 }
 
                 if (!symbolsMode && key.length == 1 && key[0].isLetter()) {
@@ -231,7 +234,8 @@ class UwUInputMethodService : InputMethodService() {
                     else -> 1.0f
                 }
 
-                val params = LinearLayout.LayoutParams(0, dp(46), weight).apply {
+                // Increased key height to 50dp for easier, Gboard-like thumb accuracy
+                val params = LinearLayout.LayoutParams(0, dp(50), weight).apply {
                     setMargins(dp(2), dp(3), dp(2), dp(3))
                 }
                 rowLayout.addView(btn, params)
@@ -309,7 +313,6 @@ class UwUInputMethodService : InputMethodService() {
         val word = match.groupValues[1]
         val lower = word.lowercase()
 
-        // Restore slang that got live-swapped (keeps "wow" for "lol"!)
         val fixedSlang = when (lower) {
             "bwo" -> "bro"
             "bwuh" -> "bruh"
