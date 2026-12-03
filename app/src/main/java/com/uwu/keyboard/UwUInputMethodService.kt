@@ -2,10 +2,16 @@
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.SuperscriptSpan
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -21,13 +27,13 @@ class UwUInputMethodService : InputMethodService() {
 
     private var uwuEnabled = true
     private var shiftOn = false
-    private var symbolsMode = false
+    private var capsLock = false
+    private var mode = "ABC" // "ABC", "SYM", "EMOJI"
     private var currentSentence = StringBuilder()
 
     private lateinit var rootLayout: LinearLayout
     private lateinit var keysContainer: LinearLayout
     private lateinit var uwuButton: Button
-    private val letterButtons = mutableListOf<Button>()
 
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var isDeleting = false
@@ -35,7 +41,7 @@ class UwUInputMethodService : InputMethodService() {
         override fun run() {
             if (isDeleting) {
                 deleteOneChar()
-                repeatHandler.postDelayed(this, 55)
+                repeatHandler.postDelayed(this, 50)
             }
         }
     }
@@ -43,6 +49,11 @@ class UwUInputMethodService : InputMethodService() {
     private val prefs by lazy {
         getSharedPreferences("uwu_prefs", Context.MODE_PRIVATE)
     }
+
+    private val topRowNumbers = mapOf(
+        "q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5",
+        "y" to "6", "u" to "7", "i" to "8", "o" to "9", "p" to "0"
+    )
 
     private val ignoreWords = setOf(
         "lmao", "lmfao", "rofl", "ngl", "tbh", "fr", "frfr", "imo", "irl", "idk", "idc",
@@ -78,35 +89,37 @@ class UwUInputMethodService : InputMethodService() {
     override fun onCreateInputView(): View {
         rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#181825"))
-            // Extra bottom padding (46dp) lifts the bottom row safely above Android's hide-keyboard arrow!
-            setPadding(dp(4), dp(8), dp(4), dp(46))
+            // Exact Material You Gboard light lavender-white background
+            setBackgroundColor(Color.parseColor("#EFF1F8"))
+            // Lifted bottom padding so bottom row sits at Gboard's exact screen height
+            setPadding(dp(4), dp(6), dp(4), dp(42))
         }
 
+        // Clean Gboard-style Top Utility Strip
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), 0, dp(2), dp(8))
+            setPadding(dp(4), dp(2), dp(4), dp(8))
         }
 
         uwuButton = Button(this).apply {
             text = if (uwuEnabled) "UwU: ON :3" else "UwU: OFF"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
             isAllCaps = false
-            background = makeKeyBg(if (uwuEnabled) "#F5C2E7" else "#313244")
-            setTextColor(if (uwuEnabled) Color.parseColor("#11111B") else Color.WHITE)
-            setPadding(dp(10), 0, dp(10), 0)
+            background = makePillBg(if (uwuEnabled) "#D3E3FD" else "#E1E4EE")
+            setTextColor(Color.parseColor("#1F1F1F"))
+            setPadding(dp(12), 0, dp(12), 0)
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 uwuEnabled = !uwuEnabled
                 prefs.edit().putBoolean("uwu_enabled", uwuEnabled).apply()
                 text = if (uwuEnabled) "UwU: ON :3" else "UwU: OFF"
-                background = makeKeyBg(if (uwuEnabled) "#F5C2E7" else "#313244")
-                setTextColor(if (uwuEnabled) Color.parseColor("#11111B") else Color.WHITE)
+                background = makePillBg(if (uwuEnabled) "#D3E3FD" else "#E1E4EE")
             }
         }
-        topBar.addView(uwuButton, LinearLayout.LayoutParams(0, dp(38), 1.6f).apply {
-            setMargins(dp(2), 0, dp(3), 0)
+        topBar.addView(uwuButton, LinearLayout.LayoutParams(0, dp(34), 1.65f).apply {
+            setMargins(dp(2), 0, dp(4), 0)
         })
 
         val quickFaces = listOf(":3", "UwU", "T_T", "<3", ">w<")
@@ -115,8 +128,8 @@ class UwUInputMethodService : InputMethodService() {
                 text = face
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 isAllCaps = false
-                background = makeKeyBg("#262637")
-                setTextColor(Color.parseColor("#CDD6F4"))
+                background = makePillBg("#E4E7F1")
+                setTextColor(Color.parseColor("#3C4043"))
                 setPadding(0, 0, 0, 0)
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -124,7 +137,7 @@ class UwUInputMethodService : InputMethodService() {
                     currentSentence.append(face)
                 }
             }
-            topBar.addView(fBtn, LinearLayout.LayoutParams(0, dp(38), 1.0f).apply {
+            topBar.addView(fBtn, LinearLayout.LayoutParams(0, dp(34), 1.0f).apply {
                 setMargins(dp(2), 0, dp(2), 0)
             })
         }
@@ -142,21 +155,25 @@ class UwUInputMethodService : InputMethodService() {
 
     private fun renderKeys() {
         keysContainer.removeAllViews()
-        letterButtons.clear()
 
-        val rows = if (!symbolsMode) {
-            listOf(
+        val rows = when (mode) {
+            "SYM" -> listOf(
+                listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
+                listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/"),
+                listOf("* ", "\"", "'", ":", ";", "!", "?", "~", "DEL"),
+                listOf("ABC", ",", "EMOJI", "SPACE", ".", "ENTER")
+            )
+            "EMOJI" -> listOf(
+                listOf(":3", "UwU", "OwO", ">w<", "^w^", ":D", ":P", "x3"),
+                listOf(":c", ":(", "T_T", ";-;", "QwQ", "TwT", ";w;", ">.<"),
+                listOf("<3", "o.O", "O_o", "._.", "'-'", ">///<", "zzZ", "DEL"),
+                listOf("ABC", ",", "SPACE", ".", "ENTER")
+            )
+            else -> listOf(
                 listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
                 listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
                 listOf("SHIFT", "z", "x", "c", "v", "b", "n", "m", "DEL"),
-                listOf("?123", ",", "SPACE", ".", "ENTER")
-            )
-        } else {
-            listOf(
-                listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
-                listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/"),
-                listOf("*", "\"", "'", ":", ";", "!", "?", "~", "DEL"),
-                listOf("ABC", ",", "SPACE", ".", "ENTER")
+                listOf("?123", ",", "EMOJI", "SPACE", ".", "ENTER")
             )
         }
 
@@ -166,38 +183,69 @@ class UwUInputMethodService : InputMethodService() {
                 gravity = Gravity.CENTER
             }
 
-            if (!symbolsMode && rowIndex == 1) {
-                rowLayout.setPadding(dp(14), 0, dp(14), 0)
+            // Gboard's exact 9-key middle row side inset
+            if (mode == "ABC" && rowIndex == 1) {
+                rowLayout.setPadding(dp(16), 0, dp(16), 0)
             }
 
-            for (key in rowKeys) {
-                val isActionKey = key in listOf("SHIFT", "DEL", "?123", "ABC", "ENTER")
-                val btnColor = when {
-                    key == "ENTER" -> "#89B4FA"
-                    key == "SHIFT" && shiftOn -> "#F5C2E7"
-                    isActionKey -> "#313244"
-                    else -> "#45475A"
+            for (rawKey in rowKeys) {
+                val key = rawKey.trim()
+                val isActionKey = key in listOf("SHIFT", "DEL", "?123", "ABC", "EMOJI")
+
+                // Exact Material You Gboard light palette
+                val btnBg = when {
+                    key == "ENTER" -> makePillBg("#C2E7FF")
+                    key == "SHIFT" && (shiftOn || capsLock) -> makeKeyBg("#C2E7FF")
+                    isActionKey -> makeKeyBg("#DCE1EE")
+                    key == "SPACE" -> makeKeyBg("#FFFFFF")
+                    else -> makeKeyBg("#FFFFFF")
                 }
+
                 val txtColor = when {
-                    key == "ENTER" || (key == "SHIFT" && shiftOn) -> "#11111B"
-                    else -> "#FFFFFF"
+                    key == "ENTER" -> "#001D35"
+                    isActionKey -> "#1F1F1F"
+                    else -> "#1F1F1F"
                 }
 
                 val btn = Button(this).apply {
-                    text = when (key) {
-                        "SHIFT" -> "⇧"
-                        "DEL" -> "⌫"
-                        "SPACE" -> "space"
-                        "ENTER" -> "↵"
-                        else -> if (shiftOn && key.length == 1 && key[0].isLetter()) key.uppercase() else key
-                    }
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (key.length > 1 && key != "?123" && key != "ABC") 18f else 18f)
                     isAllCaps = false
-                    background = makeKeyBg(btnColor)
+                    background = btnBg
                     setTextColor(Color.parseColor(txtColor))
                     setPadding(0, 0, 0, 0)
+                    stateListAnimator = null // Flat crisp Material You elevation like Gboard
                 }
 
+                // Format label (with tiny superscript number hints on top row just like Gboard!)
+                if (mode == "ABC" && rowIndex == 0 && topRowNumbers.containsKey(key)) {
+                    val letter = if (shiftOn || capsLock) key.uppercase() else key
+                    val num = topRowNumbers[key]!!
+                    val spannable = SpannableString("$letter$num").apply {
+                        setSpan(SuperscriptSpan(), 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(RelativeSizeSpan(0.55f), 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(ForegroundColorSpan(Color.parseColor("#6E7480")), 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    btn.text = spannable
+                    btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                } else {
+                    btn.text = when (key) {
+                        "SHIFT" -> if (capsLock) "⇪" else "⇧"
+                        "DEL" -> "⌫"
+                        "EMOJI" -> "☺"
+                        "SPACE" -> ""
+                        "ENTER" -> "↵"
+                        else -> if ((shiftOn || capsLock) && mode == "ABC" && key.length == 1 && key[0].isLetter()) key.uppercase() else key
+                    }
+                    btn.setTextSize(
+                        TypedValue.COMPLEX_UNIT_SP,
+                        when (key) {
+                            "?123", "ABC" -> 14f
+                            "EMOJI", "SHIFT", "DEL", "ENTER" -> 19f
+                            else -> if (mode == "EMOJI") 15f else 20f
+                        }
+                    )
+                }
+
+                // Hold-to-delete on Backspace
                 if (key == "DEL") {
                     btn.setOnTouchListener { v, event ->
                         when (event.action) {
@@ -205,7 +253,7 @@ class UwUInputMethodService : InputMethodService() {
                                 v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 deleteOneChar()
                                 isDeleting = true
-                                repeatHandler.postDelayed(deleteRunnable, 350)
+                                repeatHandler.postDelayed(deleteRunnable, 340)
                                 true
                             }
                             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -221,21 +269,31 @@ class UwUInputMethodService : InputMethodService() {
                         it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         handleKey(key)
                     }
+
+                    // Long-press top row letters to type numbers 1-0 just like Gboard!
+                    if (mode == "ABC" && rowIndex == 0 && topRowNumbers.containsKey(key)) {
+                        btn.setOnLongClickListener {
+                            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            val num = topRowNumbers[key]!!
+                            currentInputConnection?.commitText(num, 1)
+                            currentSentence.append(num)
+                            true
+                        }
+                    }
                 }
 
-                if (!symbolsMode && key.length == 1 && key[0].isLetter()) {
-                    letterButtons.add(btn)
-                }
-
-                val weight = when (key) {
-                    "SPACE" -> 4.2f
-                    "SHIFT", "DEL" -> 1.45f
-                    "?123", "ABC", "ENTER" -> 1.35f
+                // Gboard's exact bottom row & key weights
+                val weight = when {
+                    mode == "EMOJI" && key == "SPACE" -> 3.8f
+                    mode == "EMOJI" && key in listOf("ABC", "ENTER") -> 1.4f
+                    key == "SPACE" -> 3.8f
+                    key in listOf("SHIFT", "DEL") -> 1.45f
+                    key in listOf("?123", "ABC", "ENTER") -> 1.35f
+                    key in listOf(",", ".", "EMOJI") -> 0.95f
                     else -> 1.0f
                 }
 
-                // Increased key height to 50dp for easier, Gboard-like thumb accuracy
-                val params = LinearLayout.LayoutParams(0, dp(50), weight).apply {
+                val params = LinearLayout.LayoutParams(0, dp(48), weight).apply {
                     setMargins(dp(2), dp(3), dp(2), dp(3))
                 }
                 rowLayout.addView(btn, params)
@@ -249,12 +307,28 @@ class UwUInputMethodService : InputMethodService() {
 
         when (key) {
             "SHIFT" -> {
-                shiftOn = !shiftOn
+                if (shiftOn) {
+                    capsLock = true
+                    shiftOn = false
+                } else if (capsLock) {
+                    capsLock = false
+                } else {
+                    shiftOn = true
+                }
                 renderKeys()
             }
-            "?123", "ABC" -> {
-                symbolsMode = !symbolsMode
+            "?123" -> {
+                mode = "SYM"
                 shiftOn = false
+                capsLock = false
+                renderKeys()
+            }
+            "ABC" -> {
+                mode = "ABC"
+                renderKeys()
+            }
+            "EMOJI" -> {
+                mode = if (mode == "EMOJI") "ABC" else "EMOJI"
                 renderKeys()
             }
             "SPACE" -> {
@@ -275,8 +349,8 @@ class UwUInputMethodService : InputMethodService() {
                 ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
             }
             else -> {
-                var out = if (shiftOn && key.length == 1 && key[0].isLetter()) key.uppercase() else key
-                if (uwuEnabled && out.length == 1) {
+                var out = if ((shiftOn || capsLock) && mode == "ABC" && key.length == 1 && key[0].isLetter()) key.uppercase() else key
+                if (uwuEnabled && mode == "ABC" && out.length == 1) {
                     out = when (out) {
                         "l" -> "w"
                         "L" -> "W"
@@ -290,7 +364,7 @@ class UwUInputMethodService : InputMethodService() {
                 ic.commitText(out, 1)
                 currentSentence.append(out)
 
-                if (shiftOn) {
+                if (shiftOn && !capsLock) {
                     shiftOn = false
                     renderKeys()
                 }
@@ -373,7 +447,15 @@ class UwUInputMethodService : InputMethodService() {
     private fun makeKeyBg(hexColor: String): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(7).toFloat()
+            cornerRadius = dp(6).toFloat()
+            setColor(Color.parseColor(hexColor))
+        }
+    }
+
+    private fun makePillBg(hexColor: String): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(24).toFloat()
             setColor(Color.parseColor(hexColor))
         }
     }
